@@ -1,52 +1,66 @@
-name: Build leeju_f
+name: Build jin_f (Android APK)
+
 on:
   push:
     branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
-  android:
+  build-android:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: subosito/flutter-action@v2
         with:
-          channel: stable
-      - name: Configure Firebase
-        env:
-          FIREBASE_OPTIONS_DART: ${{ secrets.FIREBASE_OPTIONS_DART }}
+          channel: 'stable'
+
+      - name: Generate Android project
         run: |
-          if [ -z "$FIREBASE_OPTIONS_DART" ]; then
-            echo "Missing FIREBASE_OPTIONS_DART secret. See README.md."
-            exit 1
+          if [ ! -d "android" ]; then
+            flutter create --org com.jin_f --project-name jin_f --platforms=android .
           fi
-          printf '%s' "$FIREBASE_OPTIONS_DART" > lib/firebase_options.dart
-      - run: flutter pub get
-      - run: flutter build apk --release
-      - uses: actions/upload-artifact@v4
+
+      - name: Generate Cyber Pastel Pink Album Icon
+        run: |
+          mkdir -p assets/icon
+          python3 -c '
+          import subprocess, sys
+          subprocess.check_call([sys.executable, "-m", "pip", "install", "pillow"])
+          from PIL import Image, ImageDraw
+          img = Image.new("RGB", (1024, 1024), "#1A1025")
+          d = ImageDraw.Draw(img)
+          # 앨범 본체 (사이버틱 파스텔 핑크 프레임)
+          d.rounded_rectangle([180, 140, 860, 884], radius=90, fill="#281838", outline="#FFB7D5", width=26)
+          # 앨범 책등 라인
+          d.line([(290, 160), (290, 864)], fill="#FF5FA2", width=18)
+          # 중앙 사진 프레임
+          d.rounded_rectangle([350, 260, 790, 620], radius=40, fill="#3A1E4D", outline="#FFB7D5", width=14)
+          # 사진 속 해 & 산 심볼
+          d.ellipse([640, 315, 725, 400], fill="#FFB7D5")
+          d.polygon([(375, 595), (505, 430), (635, 595)], fill="#FF5FA2")
+          d.polygon([(545, 595), (655, 465), (765, 595)], fill="#FFB7D5")
+          # 하단 텍스트 바 (MG 스타일)
+          d.rounded_rectangle([380, 690, 760, 726], radius=18, fill="#FF5FA2")
+          d.rounded_rectangle([440, 758, 700, 788], radius=15, fill="#FFB7D5")
+          img.save("assets/icon/app_icon.png")
+          '
+
+      - name: Inject Android Permissions & App Name
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          sed -i 's/android:label="[^"]*"/android:label="leeju_f"/' "$MANIFEST"
+          grep -q "android.permission.CAMERA" "$MANIFEST" || \
+            sed -i '/<application/i \    <uses-permission android:name="android.permission.CAMERA"/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>' "$MANIFEST"
+
+      - name: Install dependencies, Apply Icons & Build APK
+        run: |
+          flutter pub get
+          dart run flutter_launcher_icons
+          flutter build apk --release
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
         with:
           name: leeju_f-android-apk
           path: build/app/outputs/flutter-apk/app-release.apk
-
-  ios-unsigned:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-      - name: Configure Firebase
-        env:
-          FIREBASE_OPTIONS_DART: ${{ secrets.FIREBASE_OPTIONS_DART }}
-        run: |
-          if [ -z "$FIREBASE_OPTIONS_DART" ]; then
-            echo "Missing FIREBASE_OPTIONS_DART secret. See README.md."
-            exit 1
-          fi
-          printf '%s' "$FIREBASE_OPTIONS_DART" > lib/firebase_options.dart
-      - run: flutter pub get
-      - run: flutter build ipa --release --no-codesign
-      - uses: actions/upload-artifact@v4
-        with:
-          name: leeju_f-unsigned-ios
-          path: build/ios/ipa/*.ipa
